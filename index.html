@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Canon G2010 Hub</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<style>
+  /* ---------- design tokens (unchanged) ---------- */
+  :root {
+    --bg:#f3f2ef; --surface:#ffffff; --surface-2:#f8f7f5; --ink:#1b1d21; --ink-2:#4a4f57; --mute:#767b84;
+    --line:#e4e2dd; --line-2:#d3d0c9;
+    --accent:#c8102e; --accent-ink:#ffffff; --accent-soft:#fbe9ec;
+    --ok:#15803d; --busy:#1d4ed8; --bad:#b91c1c; --warn-bg:#fff7ea; --warn-line:#f0cf95; --warn-ink:#8a4b06;
+    --r-sm:6px; --r:10px; --r-lg:14px;
+    --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
+    --focus:0 0 0 3px rgba(200,16,46,.28);
+    --shadow:0 1px 2px rgba(20,20,20,.05);
+    --hdr:56px; --gap:16px;
+    font-synthesis:none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#141518; --surface:#1d1f23; --surface-2:#24262b; --ink:#eceae6; --ink-2:#c3c1bc; --mute:#8d9099;
+      --line:#2e3036; --line-2:#3b3e45; --accent:#e0314c; --accent-soft:#3a1a20;
+      --ok:#4ade80; --busy:#7aa2ff; --bad:#f87171; --warn-bg:#2b2416; --warn-line:#5e4a22; --warn-ink:#f3c77a;
+      --shadow:none;
+    }
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { height:100%; }
+  body { margin:0; font:14.5px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; background:var(--bg); color:var(--ink);
+         display:flex; flex-direction:column; }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+
+  /* ---------- header: brand, tabs, status in one row ---------- */
+  .top { background:var(--surface); border-bottom:1px solid var(--line); flex:none; }
+  .bar { height:var(--hdr); padding:0 var(--s5); display:flex; align-items:center; gap:var(--s5); }
+  .brand { display:flex; align-items:center; gap:var(--s2); font-weight:650; font-size:16px; letter-spacing:-.01em; white-space:nowrap; }
+  .brand .mark { width:26px; height:26px; border-radius:7px; background:var(--accent); color:#fff; display:grid; place-items:center; font-size:13px; font-weight:700; }
+  .brand small { color:var(--mute); font-weight:500; }
+  nav { display:flex; align-self:stretch; gap:var(--s1); }
+  nav button { border:0; background:none; padding:0 var(--s4); font:inherit; font-size:14.5px; cursor:pointer; color:var(--mute); border-bottom:3px solid transparent; border-top:3px solid transparent; white-space:nowrap; }
+  nav button:hover { color:var(--ink); }
+  nav button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--accent); font-weight:600; }
+  .status { margin-left:auto; display:flex; align-items:center; gap:var(--s2); }
+  .pill { display:inline-flex; align-items:center; gap:var(--s2); padding:5px 12px; border-radius:999px; background:var(--surface-2); border:1px solid var(--line); font-size:13px; font-weight:550; white-space:nowrap; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--mute); flex:none; }
+  .dot.idle { background:var(--ok); } .dot.printing { background:var(--busy); } .dot.paused, .dot.stalled { background:var(--bad); }
+  .pill.paused, .pill.stalled { background:var(--accent-soft); border-color:transparent; color:var(--bad); }
+
+  /* ---------- red alert bar ---------- */
+  .alert { flex:none; background:var(--bad); color:#fff; padding:10px var(--s5); display:flex; align-items:center; gap:var(--s3); flex-wrap:wrap; font-size:14px; }
+  .alert strong { font-size:14.5px; }
+  .alert input { width:110px; height:34px; border:0; border-radius:var(--r-sm); padding:0 10px; font:inherit; font-weight:600; text-transform:uppercase; background:#fff; color:#1b1d21; }
+  .alert .btn { min-height:34px; background:#fff; color:var(--bad); border-color:#fff; }
+  .alert .btn.ghost { background:transparent; color:#fff; border-color:rgba(255,255,255,.6); }
+  .alert .sp { flex:1; }
+
+  /* ---------- page area: always fits the window ---------- */
+  main { flex:1; min-height:0; padding:var(--gap) var(--s5); }
+  section[role=tabpanel] { display:none; height:100%; } section[role=tabpanel].on { display:grid; }
+  .panel { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--shadow); display:flex; flex-direction:column; min-height:0; }
+  .panel-h { padding:12px var(--s4); border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:var(--s3); flex:none; }
+  .panel-h h2 { font-size:14.5px; margin:0; font-weight:650; white-space:nowrap; }
+  .panel-h span { color:var(--mute); font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .panel-b { padding:var(--s4); flex:1; min-height:0; }
+  .scroll { overflow-y:auto; overflow-x:hidden; }
+  .panel-f { padding:12px var(--s4); border-top:1px solid var(--line); background:var(--surface-2); border-radius:0 0 var(--r-lg) var(--r-lg); flex:none; }
+  .col { display:flex; flex-direction:column; gap:var(--gap); min-height:0; }
+
+  /* ---------- form controls ---------- */
+  .fields { display:grid; grid-template-columns:1fr 1fr; gap:10px 12px; }
+  .fields .full { grid-column:1 / -1; }
+  .sep { grid-column:1 / -1; border-top:1px dashed var(--line); margin:2px 0; }
+  label.f { display:block; font-size:12.5px; font-weight:550; color:var(--ink-2); margin-bottom:4px; }
+  select, input[type=text], input[type=number], input[type=password], input[type=search] {
+    width:100%; height:36px; padding:0 10px; border:1px solid var(--line-2); border-radius:var(--r-sm); font:inherit; font-size:14px;
+    background:var(--surface); color:var(--ink); appearance:none; -webkit-appearance:none; }
+  select { padding-right:30px; background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);
+    background-position:calc(100% - 16px) 15px, calc(100% - 11px) 15px; background-size:5px 5px; background-repeat:no-repeat; }
+  input::placeholder { color:var(--mute); }
+  select:focus-visible, input:focus-visible, button:focus-visible, .drop:focus-visible { outline:none; box-shadow:var(--focus); border-color:var(--accent); }
+  .checks { display:flex; flex-direction:column; gap:2px; }
+  .check { display:flex; gap:var(--s2); align-items:center; font-size:14px; cursor:pointer; min-height:28px; }
+  .check input { width:17px; height:17px; accent-color:var(--accent); margin:0; }
+  .check small { color:var(--mute); }
+  .hint { font-size:12.5px; color:var(--mute); margin:0; }
+
+  /* ---------- buttons ---------- */
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:var(--s2); min-height:36px; padding:0 14px; border-radius:var(--r-sm);
+    border:1px solid var(--line-2); background:var(--surface); color:var(--ink); font:inherit; font-size:14px; font-weight:550; cursor:pointer; white-space:nowrap; }
+  .btn:hover { background:var(--surface-2); }
+  .btn:disabled { opacity:.5; cursor:progress; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+  .btn.primary:hover { filter:brightness(1.07); }
+  .btn.big { width:100%; min-height:44px; font-size:15.5px; }
+  .btn.danger { color:var(--bad); border-color:var(--warn-line); background:var(--warn-bg); }
+  .btn.sm { min-height:30px; padding:0 10px; font-size:13px; }
+  .btn-grid { display:grid; grid-template-columns:1fr 1fr; gap:var(--s2); }
+
+  /* ---------- PRINT ---------- */
+  #print { grid-template-columns:290px minmax(0,1fr) 340px; gap:var(--gap); }
+  .drop { border:2px dashed var(--line-2); border-radius:var(--r); padding:22px var(--s4); text-align:center; cursor:pointer; background:var(--surface-2); transition:border-color .15s, background .15s; }
+  .drop:hover, .drop.hover { border-color:var(--accent); background:var(--accent-soft); }
+  .drop strong { display:block; font-size:14.5px; margin:var(--s2) 0 2px; }
+  .drop span { color:var(--mute); font-size:12.5px; }
+  .drop .icon { width:38px; height:38px; margin:0 auto; border-radius:50%; background:var(--surface); border:1px solid var(--line); display:grid; place-items:center; }
+  .files { list-style:none; margin:var(--s3) 0 0; padding:0; display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+  .files li { display:flex; align-items:flex-start; gap:var(--s2); padding:8px 10px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--surface); font-size:13.5px; cursor:pointer; }
+  .files li.cur { border-color:var(--accent); background:var(--accent-soft); }
+  .files li .name { flex:1; min-width:0; overflow-wrap:anywhere; line-height:1.35; }
+  .files li .ext, .files li .meta { margin-top:1px; }
+  .files li .meta { color:var(--mute); font-size:12px; white-space:nowrap; }
+  .ext { font-size:10.5px; font-weight:700; color:var(--mute); background:var(--surface-2); border:1px solid var(--line); border-radius:4px; padding:1px 5px; text-transform:uppercase; }
+  .x { border:0; background:none; color:var(--mute); font-size:16px; cursor:pointer; padding:0 4px; line-height:1; }
+  .x:hover { color:var(--bad); }
+  .preview { position:relative; flex:1; min-height:0; display:flex; align-items:center; justify-content:center; background:var(--surface-2); border-radius:0 0 var(--r-lg) var(--r-lg); overflow:hidden; }
+  .preview iframe { width:100%; height:100%; border:0; background:#fff; }
+  .preview img.sheet { max-width:calc(100% - 48px); max-height:calc(100% - 72px); object-fit:contain; box-shadow:0 2px 14px rgba(0,0,0,.18); background:#fff; outline:1px solid var(--line); }
+  .pvnav { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:var(--s2); background:var(--surface); border:1px solid var(--line); border-radius:999px; padding:3px; box-shadow:var(--shadow); font-size:13px; font-weight:550; white-space:nowrap; }
+  .pvnav button { width:30px; height:30px; border-radius:50%; border:0; background:none; cursor:pointer; font-size:17px; color:var(--ink); }
+  .pvnav button:hover:not(:disabled) { background:var(--surface-2); }
+  .pvnav button:disabled { color:var(--line-2); cursor:default; }
+  .preview.busy img.sheet { opacity:.55; }
+  .empty { text-align:center; color:var(--mute); padding:var(--s5); font-size:13.5px; }
+  .empty strong { display:block; color:var(--ink); font-size:14.5px; margin-bottom:2px; }
+
+  /* ---------- SCAN ---------- */
+  #scan { grid-template-columns:300px minmax(0,1fr) 300px; gap:var(--gap); }
+  .gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(184px,1fr)); gap:var(--s3); align-content:start; }
+  .scan { border:1px solid var(--line); border-radius:var(--r); background:var(--surface); overflow:hidden; position:relative; }
+  .scan.sel { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
+  .thumb { display:block; width:100%; padding:var(--s2); border:0; background:var(--surface-2); cursor:pointer; }
+  .thumb img { width:100%; height:200px; object-fit:contain; display:block; }
+  .tick { position:absolute; top:7px; left:7px; width:20px; height:20px; border-radius:50%; border:2px solid var(--line-2); background:var(--surface); display:grid; place-items:center; font-size:12px; color:transparent; pointer-events:none; }
+  .scan.sel .tick { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .pno { position:absolute; bottom:8px; left:8px; min-width:24px; height:24px; padding:0 7px; border-radius:999px; background:var(--ink); color:var(--bg); font-size:12.5px; font-weight:700; display:grid; place-items:center; pointer-events:none; }
+  .zoom { position:absolute; top:6px; right:6px; width:32px; height:32px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--ink); display:grid; place-items:center; cursor:pointer; box-shadow:var(--shadow); }
+  .zoom:hover { border-color:var(--accent); color:var(--accent); }
+  .toolbar { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; }
+  .tool { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:54px; padding:6px 2px; border:1px solid var(--line-2); border-radius:var(--r-sm); background:var(--surface); color:var(--ink); font:inherit; font-size:12px; font-weight:550; cursor:pointer; }
+  .tool svg { width:20px; height:20px; }
+  .tool:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); }
+  .tool:disabled { opacity:.4; cursor:default; }
+  .tool.del { color:var(--bad); }
+  .tbar-h { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:12.5px; color:var(--mute); }
+  .tbar-h .links button { border:0; background:none; color:var(--accent); font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; padding:2px 4px; }
+  #dlgView { width:min(1100px, calc(100% - 32px)); height:calc(100% - 32px); max-height:none; }
+  #dlgView[open] { display:flex; flex-direction:column; }
+  .viewer { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; gap:var(--s3); padding:var(--s4); background:var(--surface-2); }
+  .viewer img { max-width:calc(100% - 100px); max-height:100%; object-fit:contain; background:#fff; box-shadow:0 2px 14px rgba(0,0,0,.18); }
+  .viewer .nav { width:40px; height:40px; border-radius:50%; border:1px solid var(--line-2); background:var(--surface); font-size:20px; cursor:pointer; color:var(--ink); flex:none; }
+  .viewer .nav:disabled { opacity:.3; cursor:default; }
+  #dlgView .dlg-f { justify-content:center; }
+  #dlgView .toolbar { width:100%; max-width:760px; }
+  /* ---------- action rows (maintenance) ---------- */
+  #maint { grid-template-columns:1fr 1fr; grid-template-rows:auto 1fr; gap:var(--gap); align-items:start; }
+  .rows { list-style:none; margin:0; padding:0; }
+  .rows > li { display:grid; grid-template-columns:minmax(0,1fr) 172px; gap:var(--s4); align-items:center; padding:11px var(--s4); }
+  .rows > li + li { border-top:1px solid var(--line); }
+  .rows h3 { margin:0 0 1px; font-size:14px; font-weight:600; }
+  .rows p { margin:0; color:var(--mute); font-size:12.5px; line-height:1.4; }
+  .rows .btn { width:100%; }
+  .rows > li.warn { background:var(--warn-bg); }
+  .rows > li.warn:last-child { border-radius:0 0 var(--r-lg) var(--r-lg); }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--warn-ink); background:var(--warn-bg); border:1px solid var(--warn-line); border-radius:4px; padding:0 5px; margin-left:6px; vertical-align:1px; }
+  .note { display:flex; gap:var(--s3); padding:12px var(--s4); border:1px solid var(--line); border-radius:var(--r-lg); background:var(--surface); color:var(--ink-2); font-size:13px; }
+  .note b { color:var(--ink); }
+  kbd { font:inherit; font-size:12px; font-weight:600; border:1px solid var(--line-2); border-bottom-width:2px; border-radius:4px; padding:0 5px; background:var(--surface-2); }
+
+  /* ---------- HELP ---------- */
+  #help { grid-template-columns:270px minmax(0,1fr); gap:var(--gap); }
+  .cats { list-style:none; margin:var(--s3) 0 0; padding:0; display:grid; gap:2px; }
+  .cats button { width:100%; text-align:left; border:0; background:none; font:inherit; font-size:14px; padding:8px 10px; border-radius:var(--r-sm); cursor:pointer; color:var(--ink-2); display:flex; align-items:center; gap:var(--s2); line-height:1.3; }
+  .cats button b { flex:1; min-width:0; font-weight:inherit; }
+  .cats button:hover { background:var(--surface-2); color:var(--ink); }
+  .cats button.on { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .cats button span { flex:none; min-width:26px; height:22px; padding:0 7px; border-radius:999px; background:var(--surface-2); border:1px solid var(--line); color:var(--ink-2); font-size:12px; font-weight:650; display:grid; place-items:center; font-variant-numeric:tabular-nums; }
+  .cats button.on span { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .entry { border:1px solid var(--line); border-radius:var(--r); padding:12px var(--s4); margin-bottom:10px; background:var(--surface); }
+  .entry.hit { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft); }
+  .entry-h { display:flex; align-items:center; gap:var(--s2); flex-wrap:wrap; margin-bottom:6px; }
+  .entry-h h3 { margin:0; font-size:14.5px; font-weight:650; }
+  .code { font-weight:700; font-size:12.5px; background:var(--ink); color:var(--bg); border-radius:5px; padding:1px 7px; letter-spacing:.02em; }
+  .code.sup { background:var(--surface-2); color:var(--ink-2); border:1px solid var(--line); font-weight:600; }
+  .entry ol, .entry ul { margin:0; padding-left:20px; font-size:13.5px; color:var(--ink-2); }
+  .entry li + li { margin-top:2px; }
+  .svc { margin-top:8px; font-size:12.5px; color:var(--warn-ink); background:var(--warn-bg); border:1px solid var(--warn-line); border-radius:var(--r-sm); padding:5px 9px; }
+  .src { font-size:12px; color:var(--mute); margin-top:var(--s3); }
+
+  /* ---------- dialog (two-sided + error fix) ---------- */
+  dialog { border:0; border-radius:var(--r-lg); padding:0; width:min(680px, calc(100% - 32px)); background:var(--surface); color:var(--ink); box-shadow:0 20px 60px rgba(0,0,0,.3); }
+  dialog::backdrop { background:rgba(20,20,22,.45); }
+  .dlg-h { padding:var(--s4) var(--s5); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:var(--s3); }
+  .dlg-h h2 { margin:0; font-size:16px; }
+  .dlg-b { padding:var(--s5); }
+  .dlg-f { padding:12px var(--s5); border-top:1px solid var(--line); background:var(--surface-2); display:flex; justify-content:flex-end; gap:var(--s2); border-radius:0 0 var(--r-lg) var(--r-lg); }
+  .steps3 { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s4); }
+  .steps3 figure { margin:0; text-align:center; font-size:13px; color:var(--ink-2); }
+  .steps3 svg { width:100%; height:120px; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r); margin-bottom:var(--s2); }
+  .steps3 b { color:var(--ink); display:block; }
+  .spinner { width:18px; height:18px; border:3px solid var(--line-2); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* ---------- toast ---------- */
+  #toast { position:fixed; bottom:var(--s5); left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:11px 16px; border-radius:var(--r); max-width:min(560px, calc(100% - 32px));
+    white-space:pre-wrap; display:none; z-index:10; font-size:14px; box-shadow:0 8px 24px rgba(0,0,0,.2); }
+  #toast.bad { background:var(--bad); color:#fff; }
+
+  /* ---------- smaller windows: stack and allow page scroll ---------- */
+  @media (max-width: 1180px) {
+    #print { grid-template-columns:260px minmax(0,1fr) 310px; }
+    #scan { grid-template-columns:270px minmax(0,1fr) 270px; }
+  }
+  @media (max-width: 980px), (max-height: 600px) {
+    body { display:block; height:auto; }
+    main { padding:var(--s4); }
+    section[role=tabpanel].on { display:flex; flex-direction:column; gap:var(--gap); height:auto; }
+    .panel { min-height:auto; }
+    .preview { height:60vh; }
+    .gallery { max-height:none; }
+    .rows > li { grid-template-columns:1fr; gap:var(--s2); }
+    .rows .btn { width:auto; }
+    .bar { flex-wrap:wrap; height:auto; padding-top:var(--s2); row-gap:0; }
+    nav { order:3; width:100%; overflow-x:auto; }
+    nav button { min-height:44px; }
+    #help .panel:last-child .panel-b { max-height:none; }
+    .steps3 { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="bar">
+    <div class="brand"><span class="mark" aria-hidden="true">G</span>Canon G2010 <small>Hub</small></div>
+    <nav role="tablist" aria-label="Sections">
+      <button role="tab" aria-selected="true" data-t="print">Print</button>
+      <button role="tab" aria-selected="false" data-t="scan">Scan</button>
+      <button role="tab" aria-selected="false" data-t="maint">Maintenance</button>
+      <button role="tab" aria-selected="false" data-t="help">Help</button>
+    </nav>
+    <div class="status" aria-live="polite">
+      <span class="pill" id="pill"><span class="dot" id="dot"></span><span id="stext">Checking printer…</span></span>
+      <button class="btn sm primary" id="resumeBtn" hidden onclick="post('/api/resume',{}).then(refresh)">Resume printer</button>
+      <button class="btn sm" id="cancelBtn" hidden onclick="if(confirm('Cancel every waiting print job?')) post('/api/cancel',{}).then(refresh)">Cancel jobs</button>
+    </div>
+  </div>
+</header>
+
+<div class="alert" id="alert" role="alert" hidden>
+  <strong id="alertTitle">The printer has stopped.</strong>
+  <span id="alertText">Look at the small display on the printer and type the code you see:</span>
+  <input id="alertCode" placeholder="e.g. P08" maxlength="5" onkeydown="if(event.key==='Enter')lookup()">
+  <button class="btn sm" onclick="lookup()">Show the fix</button>
+  <span class="sp"></span>
+  <button class="btn sm ghost" onclick="post('/api/resume',{}).then(refresh)">Resume printer</button>
+  <button class="btn sm ghost" onclick="if(confirm('Cancel every waiting print job?')) post('/api/cancel',{}).then(refresh)">Cancel jobs</button>
+</div>
+
+<main>
+<!-- ============================ PRINT ============================ -->
+<section id="print" role="tabpanel" class="on">
+  <div class="panel">
+    <div class="panel-h"><h2>Files</h2><span>PDF, JPG, PNG, HEIC, TXT</span></div>
+    <div class="panel-b scroll">
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose files to print">
+        <div class="icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg></div>
+        <strong>Drop files or click</strong>
+        <span>Word or Excel? Save as PDF first.</span>
+      </div>
+      <input type="file" id="fileIn" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,.gif,.txt">
+      <ul class="files" id="files"></ul>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>Preview</h2><span id="pvName"></span></div>
+    <div class="preview" id="preview"><div class="empty"><strong>No file yet</strong>Drop a file on the left to see it here.</div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>Settings</h2></div>
+    <div class="panel-b scroll">
+      <div class="fields">
+        <div><label class="f" for="p_size">Paper size</label><select id="p_size"><option>A4</option><option>Letter</option><option>Legal</option><option value="4x6">Photo 4×6 in</option></select></div>
+        <div><label class="f" for="p_media">Paper type</label><select id="p_media"><option value="plain">Plain paper</option><option value="glossy">Glossy photo</option><option value="glossy2">Photo Plus Glossy II</option><option value="matte">Matte photo</option><option value="envelope">Envelope</option></select></div>
+        <div><label class="f" for="p_quality">Quality</label><select id="p_quality"><option value="draft">Draft (saves ink)</option><option value="standard" selected>Standard</option><option value="high">High</option><option value="photo">Photo (photo paper)</option></select></div>
+        <div><label class="f" for="p_color">Color</label><select id="p_color"><option value="color">Color</option><option value="gray">Black &amp; white</option></select></div>
+        <div><label class="f" for="p_orient">Orientation</label><select id="p_orient"><option value="auto">Auto (best fit)</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></div>
+        <div><label class="f" for="p_nup">Per sheet</label><select id="p_nup"><option value="1">1, full page</option><option value="2">2, halves</option><option value="4">4, quarters</option><option value="6">6</option><option value="9">9</option><option value="16">16</option></select></div>
+        <p class="hint full" style="margin-top:-4px">Several pictures or pages on one sheet, in a grid.</p>
+        <div class="sep"></div>
+        <div><label class="f" for="p_copies">Copies</label><input type="number" id="p_copies" value="1" min="1" max="99"></div>
+        <div><label class="f" for="p_pages">Page range</label><input type="text" id="p_pages" placeholder="All, or 1-3,5"></div>
+        <div class="full"><label class="f" for="p_sides">Two-sided</label><select id="p_sides"><option value="all">Off (one-sided)</option><option value="guided">On, guided (flip once halfway)</option></select></div>
+        <div class="full checks">
+          <label class="check"><input type="checkbox" id="p_fit" checked>Show whole picture <small>(off = fill and trim edges)</small></label>
+          <label class="check"><input type="checkbox" id="p_border">Borderless <small>(photo paper)</small></label>
+          <label class="check"><input type="checkbox" id="p_rev">Last page first</label>
+        </div>
+      </div>
+    </div>
+    <div class="panel-f"><button class="btn primary big" id="printBtn" onclick="doPrint()">Print</button></div>
+  </div>
+</section>
+
+<!-- ============================ SCAN ============================ -->
+<section id="scan" role="tabpanel">
+  <div class="panel">
+    <div class="panel-h"><h2>New scan</h2><span>page face down on the glass</span></div>
+    <div class="panel-b scroll">
+      <div class="fields">
+        <div class="full"><label class="f" for="s_mode">Type</label><select id="s_mode"><option value="color">Color</option><option value="gray">Grayscale</option><option value="bw">Black &amp; white</option></select></div>
+        <div class="full"><label class="f" for="s_res">Resolution</label><select id="s_res"><option value="75">75 dpi (preview)</option><option value="150">150 dpi (email)</option><option value="300" selected>300 dpi (documents)</option><option value="600">600 dpi (photos, slow)</option></select></div>
+        <div class="full"><label class="f" for="s_area">Area</label><select id="s_area"><option value="A4">A4</option><option value="Letter">Letter</option><option value="full">Whole glass</option><option value="4x6">Photo 4×6 in</option></select></div>
+        <label class="check full"><input type="checkbox" id="s_crop">Auto-crop to the item</label>
+        <p class="hint full">Top edge at the arrow corner of the glass. Scan several pages, then save them together on the right.</p>
+      </div>
+    </div>
+    <div class="panel-f"><button class="btn primary big" id="scanBtn" onclick="doScan()">Scan</button></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>Scanned pages</h2><span id="scanCount"></span><span style="margin-left:auto">click a page to select it · <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="vertical-align:-1px"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg> to view large</span></div>
+    <div class="panel-b scroll"><div class="gallery" id="scanList"></div></div>
+    <div class="panel-f"><div class="tbar-h"><span id="tbarSel">Select pages to edit them</span><span class="links"><button onclick="selAll(true)">Select all</button>·<button onclick="selAll(false)">None</button></span></div>
+      <div class="toolbar" id="toolbar"></div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>Save selected</h2><span id="selCount"></span></div>
+    <div class="panel-b scroll">
+      <div class="fields">
+        <div class="full"><label class="f" for="sv_name">File name</label><input type="text" id="sv_name" value="Scan"></div>
+        <div class="full"><label class="f" for="sv_fmt">Format</label><select id="sv_fmt"><option value="pdf">PDF, one file</option><option value="searchable">Searchable PDF</option><option value="jpg">JPEG picture(s)</option><option value="png">PNG picture(s)</option></select></div>
+        <div class="full"><label class="f" for="sv_pw">PDF password <span style="color:var(--mute);font-weight:400">(optional)</span></label><input type="password" id="sv_pw" placeholder="No password"></div>
+        <p class="hint full">Saved to Documents › Scans.</p>
+      </div>
+    </div>
+    <div class="panel-f" style="display:grid;gap:var(--s2)">
+      <button class="btn primary big" onclick="saveScans()">Save</button>
+      <div class="btn-grid">
+        <button class="btn sm" onclick="printScans()">Print a copy</button>
+        <button class="btn sm" onclick="selAll(true)">Select all</button>
+        <button class="btn sm" onclick="selAll(false)">Select none</button>
+        <button class="btn sm danger" onclick="delSelected()">Delete</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ MAINTENANCE ============================ -->
+<section id="maint" role="tabpanel">
+  <div class="panel">
+    <div class="panel-h"><h2>Print head</h2><span>faded, streaky or missing colors</span></div>
+    <ul class="rows">
+      <li><div><h3>Nozzle check</h3><p>Prints a test pattern. Solid lines = clean head; gaps = clogged nozzles.</p></div><button class="btn primary" onclick="maint('nozzle')">Print nozzle check</button></li>
+      <li><div><h3>Cleaning</h3><p>Light cleaning of all colors, for small gaps in the nozzle check.</p></div><button class="btn" onclick="maint('cleaning')">Run cleaning</button></li>
+      <li><div><h3>Deep cleaning</h3><p>Only if gaps remain after 2 cleanings. Max 2 in a row.</p></div><button class="btn" onclick="maint('deep')">Run deep cleaning</button></li>
+      <li><div><h3>Head alignment</h3><p>For blurry or doubled lines. Then put the sheet face down on the glass and press <kbd>Color</kbd>.</p></div><button class="btn" onclick="maint('align')">Print alignment sheet</button></li>
+      <li class="warn"><div><h3>Ink flush <span class="tag">Last resort</span></h3><p>Uses a lot of ink. Only after two deep cleanings, or when Help says so (P08).</p></div><button class="btn danger" onclick="maint('system','Ink flush uses a lot of ink. Only use it if two deep cleanings did not help, or Help told you to. Continue?')">Run ink flush</button></li>
+    </ul>
+  </div>
+  <div class="col">
+    <div class="panel">
+      <div class="panel-h"><h2>Paper path</h2><span>feeding problems and smudges</span></div>
+      <ul class="rows">
+        <li><div><h3>Feed roller cleaning</h3><p>Paper slips or won't feed. Once with no paper, then with 3 sheets.</p></div><button class="btn" onclick="maint('roller')">Clean feed rollers</button></li>
+        <li><div><h3>Bottom plate cleaning</h3><p>Ink marks on the back of pages. Load one A4 sheet folded lengthwise, ridge down.</p></div><button class="btn" onclick="maint('platen')">Clean bottom plate</button></li>
+      </ul>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><h2>Printer</h2></div>
+      <ul class="rows">
+        <li><div><h3>Test page</h3><p>Confirms printing works.</p></div><button class="btn" onclick="maint('testpage')">Print test page</button></li>
+        <li><div><h3>Power off</h3><p>Switches the printer off from this Mac.</p></div><button class="btn" onclick="maint('poweroff','Switch the printer off?')">Power off</button></li>
+      </ul>
+    </div>
+  </div>
+  <div class="note" style="grid-column:1/-1"><span aria-hidden="true">ℹ︎</span><div>Load plain A4 paper before anything that prints, and let each job finish before the next. <b>Ink levels</b> can't be read by any app on the G2010: check the tank windows.</div></div>
+</section>
+
+<!-- ============================ HELP ============================ -->
+<section id="help" role="tabpanel">
+  <div class="panel">
+    <div class="panel-h"><h2>Find help</h2></div>
+    <div class="panel-b scroll">
+      <input type="search" id="helpQ" placeholder="Search: P08, jam, faded…" oninput="renderHelp()">
+      <ul class="cats" id="cats"></ul>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-h"><h2 id="helpTitle">Error codes</h2><span id="helpSub"></span></div>
+    <div class="panel-b scroll" id="helpBody"></div>
+  </div>
+</section>
+</main>
+
+<!-- two-sided printing guide -->
+<dialog id="dlgDuplex">
+  <div class="dlg-h"><div class="spinner" id="dxSpin"></div><h2 id="dxTitle">Printing side 1…</h2></div>
+  <div class="dlg-b" id="dxBody"></div>
+  <div class="dlg-f" id="dxFoot"></div>
+</dialog>
+
+<!-- full-size scan viewer -->
+<dialog id="dlgView">
+  <div class="dlg-h"><h2 id="vTitle">Page</h2><span style="flex:1"></span><button class="btn sm" onclick="dlgView.close()">Close</button></div>
+  <div class="viewer"><button class="nav" id="vPrev" onclick="viewStep(-1)" aria-label="Previous page">‹</button><img id="vImg" alt="Scanned page, full size"><button class="nav" id="vNext" onclick="viewStep(1)" aria-label="Next page">›</button></div>
+  <div class="dlg-f"><div class="toolbar" id="vTools"></div></div>
+</dialog>
+
+<!-- error fix -->
+<dialog id="dlgFix">
+  <div class="dlg-h"><h2>How to fix it</h2></div>
+  <div class="dlg-b" id="fixBody" style="max-height:60vh;overflow:auto"></div>
+  <div class="dlg-f"><button class="btn" onclick="showTab('help');dlgFix.close()">Open Help</button><button class="btn primary" onclick="dlgFix.close()">Close</button></div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let files = [], cur = -1, selected = new Set(), busy = false;
+
+// =====================================================================
+// Help content. Error code entries follow Canon's official G2010 series
+// online manual (ij.manual.canon, "An Error Occurs" + support code pages).
+// =====================================================================
+const SVC = 'If this does not solve it, contact a Canon service center for repair.';
+const HELP = [
+ // ---- codes shown on the printer display ----
+ {cat:'codes', codes:['E02'], sup:['1000'], t:'Out of paper', s:[
+  'Load paper in the rear tray.','Slide the paper guides against both edges of the paper.','Press the printer\'s Black or Color button to continue. Press Stop to cancel.']},
+ {cat:'codes', codes:['E02'], sup:['3442','3443'], t:'Side 1 finished (Canon two-sided printing)', s:[
+  'Only appears when printing two-sided from Canon\'s own software.','Load the printed paper in the rear tray with the printed side facing down (3443: turn it 180° first).','Press Black or Color. Press Stop to cancel.','In this hub, two-sided printing guides you on screen instead.']},
+ {cat:'codes', codes:['E03'], sup:['1300'], t:'Paper jam', s:[
+  'Slowly pull the paper out of the output slot or the rear tray, whichever is easier, with both hands so it does not tear.',
+  'If it will not come out, turn the printer off and on again without pulling hard. The paper may come out by itself.',
+  'If it tore and pieces stay inside, see "Paper jammed inside the printer" under Paper problems.',
+  'Reload paper and press Black or Color. Reprint any page that did not print. If you turned the printer off, print the whole job again.'], svc:true},
+ {cat:'codes', codes:['E04'], sup:['1470'], t:'Print head not installed properly', s:[
+  'Open the scanning unit / cover.','Push the print head locking cover (or the joint buttons) until it clicks into place.','Close the scanning unit / cover.','New print heads: the orange label and protective tape must be removed first.']},
+ {cat:'codes', codes:['E05'], sup:['1403','1430','1471','1476'], t:'Print head cannot be recognized', s:[
+  '1403: turn the printer off and on again. If it stays, the print head may be damaged.',
+  '1430: remove and reinstall the print heads. ALWAYS open the left and right ink tank covers before removing a head, or an Ink Flush (lots of ink) will be needed.',
+  'Color head goes in the LEFT holder, Black head in the RIGHT. Do not touch the gold contacts, nozzles or tubes.',
+  '1471 / 1476: the installed head is not compatible. Install the correct G2010 print head.','Press Stop to cancel a waiting print.'], svc:true},
+ {cat:'codes', codes:['E07'], sup:['1474','1475'], t:'Print head in the wrong place', s:[
+  '1474: a head is in the wrong holder. Color (C) goes LEFT, Black (B) goes RIGHT.','1475: two heads of the same color are installed. Install one of each.','Press Stop first if a print is waiting.']},
+ {cat:'codes', codes:['E08'], sup:['1700','1701'], t:'Ink absorber almost full', s:[
+  'Press Black or Color to keep printing for now.','Contact a Canon service center to have the ink absorber replaced soon.','Avoid unnecessary cleanings: each one adds waste ink to the absorber.','Do not tilt the printer when moving it; ink may leak.']},
+ {cat:'codes', codes:['E09'], sup:['1890'], t:'Protective tape still inside', s:[
+  'Open the scanning unit / cover.','Remove any protective material or tape from the print head holder.','Close the scanning unit / cover.'], svc:true},
+ {cat:'codes', codes:['E14','E15'], sup:['1473','1472'], t:'Print head cannot be recognized', s:[
+  'The head may not be installed properly or may not be compatible.','Reinstall it (see E05 for the safe way), or install the correct G2010 print head.','Press Stop to cancel a waiting print.']},
+ {cat:'codes', codes:['E57'], sup:['2900'], t:'Alignment sheet could not be scanned', s:[
+  'Press Black or Color, then check:','The alignment sheet is in the right position and orientation on the glass.','The glass and the sheet are clean.','Plain A4 or Letter paper was used.','Nozzles are not clogged (print a nozzle check).','Then start head alignment again from the beginning.']},
+ {cat:'codes', codes:['E60'], sup:['1640'], t:'Ink may be at the lower limit', s:[
+  'Look at the ink tank windows. Refill any tank whose ink is below the lower line, with the matching color.',
+  'Printing with ink below the lower line can damage the printer.',
+  'To continue, press Black or Color. The low-ink warning then switches off.',
+  'To switch it back on: fill every tank to the upper line, then hold Black or Color for at least 5 seconds.']},
+ {cat:'codes', codes:['—'], sup:['1200'], t:'Scanning unit / cover is open', s:[
+  'Close the scanning unit / cover and wait a moment.','Do not close it while you are refilling an ink tank.']},
+ {cat:'codes', codes:['—'], sup:['2901'], t:'Waiting to scan the alignment sheet', s:[
+  'Put the printed alignment sheet printed side down on the glass.','Line up the mark in its bottom-right corner with the alignment mark on the glass.','Close the cover gently and press Black or Color. The printer adjusts itself.']},
+ {cat:'codes', codes:['P02'], sup:['5100'], t:'Print head holder cannot move', s:[
+  'Cancel printing and turn the printer off.','Open the cover. Remove anything blocking the print head holder: jammed paper, packing material.','Do not touch the clear film, white belt or tubes.','Push the print head locking cover so the heads are seated properly.','Turn the printer back on.'], svc:true},
+ {cat:'codes', codes:['P07'], sup:['5B00','5B01'], t:'Ink absorber full', s:[
+  'The printer cannot print or scan until the ink absorber is replaced.','Contact a Canon service center for repair.','Do not tilt the printer when moving it; ink may leak.']},
+ {cat:'codes', codes:['P08'], sup:['5200'], t:'Print head temperature error', s:[
+  'Canon says: do ALL steps, in this order.',
+  'Check the ink tanks and refill any that are low.',
+  'Turn the printer off and unplug it. Plug it back in and turn it on.',
+  'Run Cleaning (Maintenance tab).',
+  'Run Ink Flush (Maintenance tab). Deep cleaning is NOT needed for this error.',
+  'If P08 comes back, replace the print heads. If it still comes back after that, contact a Canon service center.'], go:'maint'},
+ {cat:'codes', codes:['P08'], sup:['5205','5206'], t:'Printer error', s:[
+  'Turn the printer off and unplug it.','Plug it back in and turn it on.'], svc:true},
+ {cat:'codes', codes:['P03','P05','P06','P09','P22','P27','P28','P29'], sup:['5011','5012','5050','5400','5700','6000','6800','6801','6930–6946'], t:'Printer error', s:[
+  'If paper is jammed (6000), remove it first (see E03).','Turn the printer off and unplug it.','Plug it back in and turn it on.'], svc:true},
+ {cat:'codes', codes:['P10'], sup:['B202','B203','B204','B205'], t:'Error that needs repair', s:[
+  'Turn the printer off and unplug it.','Contact a Canon service center for repair.']},
+
+ // ---- paper ----
+ {cat:'paper', t:'Paper jammed inside the printer', s:[
+  'Press Stop, then turn the printer off and unplug it.','Open the scanning unit / cover. Do not touch the clear film, white belt or tubes.',
+  'If paper is under the print head holder, hold the top of the holder and slide it slowly to the far left or right.',
+  'Hold the paper with both hands and pull it out slowly. If it is rolled up, pull it out as it is.',
+  'Check that no small pieces are left behind, then close the cover and plug the printer back in.'], svc:true},
+ {cat:'paper', t:'Jams keep happening', s:[
+  'Check nothing is blocking the paper output slot.','Check for foreign objects in the rear tray. Turn the printer off and unplug it before reaching in.',
+  'Flatten curled paper before loading it.','Do not overfill the rear tray, and keep the guides snug against the paper.','For pages full of photos or graphics, avoid A5 paper; it can curl and jam.']},
+ {cat:'paper', t:'Paper does not feed or slips', s:[
+  'Load the paper straight, print side facing you, with the guides against both edges.','Fan a stack of plain paper before loading it.',
+  'Run Feed roller cleaning (Maintenance tab): once with no paper, then again with 3 sheets loaded.']},
+ {cat:'paper', t:'Ink marks on the back of the page', s:[
+  'Run Bottom plate cleaning (Maintenance tab) with one A4 sheet folded in half lengthwise.','Make sure the paper type in Settings matches the paper you loaded.']},
+ {cat:'paper', t:'Printing comes out crooked', s:['Push the rear tray paper guides against both edges of the paper.','Do not load more paper than the tray holds.']},
+
+ // ---- print quality ----
+ {cat:'quality', t:'Faded, streaky or missing colors', s:[
+  'Check the ink tank windows. Refill any tank below the lower line.','Print a nozzle check (Maintenance tab).','If lines have gaps, run Cleaning, then print another nozzle check.',
+  'After two cleanings with gaps still there, run Deep cleaning, wait a few minutes, check again.','Ink flush is the last resort.'], go:'maint'},
+ {cat:'quality', t:'Pages come out blank', s:[
+  'Check that every ink tank has ink above the lower line.','New print heads: make sure the orange label and tape were removed.','Print a nozzle check. If it is blank too, run Cleaning.']},
+ {cat:'quality', t:'Blurry or doubled lines', s:['Run Head alignment (Maintenance tab).','Make sure Paper type matches the paper you loaded.']},
+ {cat:'quality', t:'Plain paper is soaked, wavy or bleeding', s:['Use Standard or High quality, not Photo. Photo mode is for photo paper.','Pages with lots of dark color will always be a little wavy on plain paper.']},
+ {cat:'quality', t:'Photos look dull or wrong', s:['Set Paper type to the photo paper you loaded and Quality to Photo.','Use Borderless only on photo paper.']},
+
+ // ---- printing from this Mac ----
+ {cat:'mac', t:'Top bar says "Paused" or a red alert appears', s:[
+  'The Mac stopped sending because the printer reported a problem.','Look at the printer display and type the code into the red bar for the fix.','Fix the printer, then click Resume printer.']},
+ {cat:'mac', t:'A job is stuck', s:['Click Cancel jobs in the top bar.','Then click Resume printer.','Print the file again.']},
+ {cat:'mac', t:'Nothing happens when I press Print', s:['Check the printer is switched on and the USB cable is connected at both ends.','Check the top bar: if it says Paused, click Resume printer.','If the top bar says "Hub not running", double-click the Canon G2010 Hub app again.']},
+ {cat:'mac', t:'Printing on both sides', s:[
+  'Set Two-sided to "On, guided" and press Print.','The hub prints all odd pages first, then shows a picture of how to put the stack back.','Press "Print side 2" and it prints the even pages on the back.','First time: try a 4-page test on scrap paper to check the order and direction.']},
+ {cat:'mac', t:'Several pictures on one sheet (Per sheet)', s:[
+  'Drop all the pictures, then set Per sheet to 4 for quarters (or 2, 6, 9, 16).','The preview shows every sheet exactly as it will print; use the arrows under it to flip through sheets.',
+  'Show whole picture keeps each picture complete with white space around it. Turn it off to fill each box and trim the edges.','Orientation Auto turns each picture to fill its box best.']},
+ {cat:'mac', t:'Borderless printing', s:['Works on photo paper sizes, such as 4×6 in or A4 photo paper.','The image is slightly enlarged to bleed past the edges, so a thin strip at each edge is cut off. This is normal.']},
+ {cat:'mac', t:'Word, Excel or other files', s:['The hub prints PDF, pictures and text files.','In Word or Excel: File › Save As › PDF, then drop the PDF here.']},
+
+ // ---- scanning ----
+ {cat:'scan', t:'Scanner not found', s:['Make sure the printer is on and the USB cable is connected.','Wait until the printer has finished printing or cleaning, then scan again.','Close the scanning cover fully.']},
+ {cat:'scan', t:'Scan is crooked, dark or has black edges', s:['Put the page in the corner with the arrow, face down.','Use the page buttons: Straighten, Crop, Doc (whitens paper), Enhance (photos).','Clean the glass with a soft dry cloth.']},
+ {cat:'scan', t:'Where are my saved scans?', s:['In your Documents folder, inside "Scans". Finder opens to show each saved file.']},
+ {cat:'scan', t:'Searchable PDF is slow', s:['Reading the text takes up to a minute per page. 300 dpi gives the best text reading.']},
+
+ // ---- ink & care ----
+ {cat:'care', t:'Refilling ink', s:['Refill a tank when its ink is near the lower line. Never let it drop below.','Match each bottle to the tank of the same color.','Keep the scanning unit open while refilling, and close the tank caps firmly afterwards.']},
+ {cat:'care', t:'Moving the printer', s:['Do not tilt the printer or turn it upside down; ink may leak.','For repair shipping, ask the Canon service center how to pack it.']},
+ {cat:'care', t:'Keeping the head healthy', s:['Print something in color at least once a week.','Turn the printer off with its power button (not at the wall) so the head gets capped.','Avoid running cleanings without a reason; each uses ink and fills the ink absorber.']},
+];
+const CATS = [['codes','Error codes on the display'],['paper','Paper problems'],['quality','Print quality'],['mac','Printing from this Mac'],['scan','Scanning'],['care','Ink & care']];
+let helpCat = 'codes';
+
+function entryHTML(e, hit) {
+  const codes = (e.codes||[]).filter(c=>c!=='—').map(c=>`<span class="code">${c}</span>`).join('');
+  const sup = (e.sup||[]).map(c=>`<span class="code sup">${c}</span>`).join('');
+  const go = e.go ? ` <button class="btn sm" onclick="showTab('${e.go}');dlgFix.open&&dlgFix.close()">Open Maintenance</button>` : '';
+  return `<div class="entry ${hit?'hit':''}"><div class="entry-h">${codes}<h3>${esc(e.t)}</h3>${sup}${go}</div>
+    <ol>${e.s.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${e.svc?`<div class="svc">${SVC}</div>`:''}</div>`;
+}
+function matches(e, q) {
+  q = q.toLowerCase().trim(); if (!q) return true;
+  return [e.t, ...(e.codes||[]), ...(e.sup||[]), ...e.s].join(' ').toLowerCase().includes(q);
+}
+function renderHelp() {
+  const q = $('helpQ').value;
+  $('cats').innerHTML = CATS.map(([k,l]) => {
+    const n = HELP.filter(e => e.cat===k && matches(e,q)).length;
+    return `<li><button class="${k===helpCat && !q?'on':''}" onclick="helpCat='${k}';$('helpQ').value='';renderHelp()"><b>${l}</b><span>${n}</span></button></li>`;
+  }).join('');
+  const list = q ? HELP.filter(e => matches(e,q)) : HELP.filter(e => e.cat===helpCat);
+  $('helpTitle').textContent = q ? `Results for "${q}"` : CATS.find(c=>c[0]===helpCat)[1];
+  $('helpSub').textContent = helpCat==='codes' && !q ? 'Black chip = code on the printer display · grey = Canon support code' : `${list.length} topic${list.length===1?'':'s'}`;
+  $('helpBody').innerHTML = (list.map(e=>entryHTML(e)).join('') || '<div class="empty"><strong>Nothing found</strong>Try a code like P08 or a word like jam.</div>')
+    + '<p class="src">Error codes and fixes follow Canon\'s official G2010 series online manual.</p>';
+  $('helpBody').scrollTop = 0;
+}
+function findCode(code) {
+  code = code.toUpperCase().replace(/\s/g,'');
+  return HELP.filter(e => (e.codes||[]).includes(code) || (e.sup||[]).includes(code));
+}
+function lookup() {
+  const c = $('alertCode').value; if (!c.trim()) return $('alertCode').focus();
+  const hits = findCode(c);
+  $('fixBody').innerHTML = hits.length ? hits.map(e=>entryHTML(e,true)).join('')
+    : `<div class="empty"><strong>No entry for "${esc(c)}"</strong>Check the code on the display, or turn the printer off, unplug it, plug it back in and turn it on. ${SVC}</div>`;
+  $('dlgFix').showModal();
+}
+
+// ---------- tabs
+function showTab(t) {
+  document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', x.dataset.t === t));
+  document.querySelectorAll('section[role=tabpanel]').forEach(s => s.classList.toggle('on', s.id === t));
+  if (t === 'scan') loadScans();
+  if (t === 'help') renderHelp();
+  history.replaceState(null, '', '#' + t);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+if (['print','scan','maint','help'].includes(location.hash.slice(1))) showTab(location.hash.slice(1));
+
+function toast(msg, bad) {
+  const t = $('toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', bad ? 9000 : 4500);
+}
+async function post(url, body) {
+  const r = await fetch(url, {method:'POST', headers:{'X-Hub':'1','Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json().catch(() => ({ok:false, msg:'No answer from the hub'}));
+  if (j.msg) toast(j.msg, !j.ok);
+  return j;
+}
+
+// ---------- status + red alert
+async function refresh() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    $('dot').className = 'dot ' + s.state;
+    $('pill').className = 'pill ' + s.state;
+    const label = {idle:'Ready', printing:'Printing', paused:'Stopped', stalled:'Stuck'}[s.state] || s.state;
+    $('stext').textContent = label + (s.jobs.length ? ` · ${s.jobs.length} waiting` : '');
+    $('pill').title = s.detail || '';
+    const bad = s.state === 'paused' || s.state === 'stalled';
+    $('resumeBtn').hidden = s.state !== 'paused' || bad;
+    $('cancelBtn').hidden = !s.jobs.length || bad;
+    if (bad && $('alert').hidden) {
+      $('alertTitle').textContent = s.state === 'paused' ? 'The printer has stopped.' : 'Printing is not moving.';
+    }
+    $('alert').hidden = !bad;
+  } catch (e) { $('stext').textContent = 'Hub not running'; $('dot').className = 'dot'; }
+}
+setInterval(refresh, 4000); refresh();
+
+// ---------- print: files + preview
+const drop = $('drop');
+drop.onclick = () => $('fileIn').click();
+drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('fileIn').click(); } };
+$('fileIn').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('hover'); };
+drop.ondragleave = () => drop.classList.remove('hover');
+// whole Print tab accepts drops too
+$('print').ondragover = e => e.preventDefault();
+$('print').ondrop = e => { e.preventDefault(); drop.classList.remove('hover'); addFiles(e.dataTransfer.files); };
+
+const IMG = /\.(jpe?g|png|gif|heic|heif|tiff?|webp|bmp)$/i;
+let sheet = 0, pvSeq = 0, pvTimer;
+function groups() { // all pictures print together; each PDF or text file is its own job
+  const imgs = files.filter(f => IMG.test(f.file.name)), out = [];
+  if (imgs.length) out.push({items:imgs, kind:'img', label: imgs.length + (imgs.length > 1 ? ' pictures' : ' picture')});
+  files.filter(f => !IMG.test(f.file.name)).forEach(f => out.push({items:[f], kind:/\.txt$/i.test(f.file.name) ? 'txt' : 'pdf', label:f.file.name}));
+  return out;
+}
+const groupOf = it => groups().find(g => g.items.includes(it));
+async function addFiles(list) {
+  for (const f of list) {
+    if (files.some(x => x.file.name === f.name && x.file.size === f.size && x.file.lastModified === f.lastModified)) { toast(f.name + ' is already in the list'); continue; }
+    const item = {file:f, url:URL.createObjectURL(f), pages:null, token:null};
+    files.push(item); select(files.length - 1);
+    try {
+      const r = await fetch('/api/upload', {method:'POST', headers:{'X-Hub':'1','X-Filename':encodeURIComponent(f.name)}, body:f});
+      const j = await r.json(); item.token = j.token; item.pages = j.pages;
+    } catch (e) { toast('Could not read ' + f.name, true); }
+    showFiles(); showPreview();
+  }
+}
+function select(i) { // jump to the sheet that holds this file
+  cur = i; const it = files[i], g = it && groupOf(it);
+  sheet = g && g.kind === 'img' ? Math.floor(g.items.indexOf(it) / +$('p_nup').value) : 0;
+  showFiles(); showPreview();
+}
+function showFiles() {
+  $('files').innerHTML = files.map((it,i) => `<li class="${i===cur?'cur':''}" onclick="select(${i})">
+    <span class="ext">${esc((it.file.name.split('.').pop()||'').slice(0,4))}</span>
+    <span class="name" title="${esc(it.file.name)}">${esc(it.file.name)}</span>
+    <span class="meta">${it.pages===null?'…':it.pages>1?it.pages+' p':''}</span>
+    <button class="x" title="Remove" aria-label="Remove ${esc(it.file.name)}" onclick="event.stopPropagation();removeFile(${i})">×</button></li>`).join('');
+  const g = groups();
+  $('printBtn').textContent = !files.length ? 'Print' : g.length === 1 ? `Print ${g[0].kind==='img' ? g[0].label : ''}`.trim() : `Print ${files.length} files`;
+}
+function removeFile(i) { URL.revokeObjectURL(files[i].url); files.splice(i,1); cur = Math.min(cur, files.length-1); sheet = 0; showFiles(); showPreview(); }
+function showPreview() { clearTimeout(pvTimer); pvTimer = setTimeout(renderPreview, 150); }
+async function renderPreview() {
+  const it = files[cur], pv = $('preview'), seq = ++pvSeq;
+  if (!it) { pv.innerHTML = '<div class="empty"><strong>No file yet</strong>Drop files on the left to see them here.</div>'; $('pvName').textContent = ''; return; }
+  const g = groupOf(it);
+  if (g.kind === 'txt') { pv.innerHTML = `<iframe src="${it.url}" title="Preview"></iframe>`; $('pvName').textContent = it.file.name; return; }
+  if (g.items.some(x => !x.token)) { if (!pv.querySelector('img')) pv.innerHTML = '<div class="empty"><strong>Reading the file…</strong></div>'; return; }
+  pv.classList.add('busy');
+  let j;
+  try {
+    const r = await fetch('/api/preview', {method:'POST', headers:{'X-Hub':'1'}, body:JSON.stringify({tokens:g.items.map(x=>x.token), opts:printOpts(), sheet})});
+    j = await r.json();
+  } catch (e) { j = {ok:false}; }
+  if (seq !== pvSeq) return;
+  pv.classList.remove('busy');
+  if (!j.ok) { pv.innerHTML = '<div class="empty"><strong>No preview for this file</strong>It can still be printed.</div>'; return; }
+  sheet = Math.min(sheet, j.sheets - 1);
+  const nup = +$('p_nup').value;
+  $('pvName').textContent = `${g.label}${nup > 1 ? ` · ${nup} per sheet` : ''} · ${j.sheets} sheet${j.sheets>1?'s':''} of paper`;
+  pv.innerHTML = `<img class="sheet" src="${j.img}" alt="Preview of sheet ${sheet+1}">` + (j.sheets > 1 ?
+    `<div class="pvnav"><button onclick="sheet--;showPreview()" ${sheet?'':'disabled'} aria-label="Previous sheet">‹</button>Sheet ${sheet+1} of ${j.sheets}<button onclick="sheet++;showPreview()" ${sheet<j.sheets-1?'':'disabled'} aria-label="Next sheet">›</button></div>` : '');
+}
+['p_size','p_orient','p_nup','p_color','p_fit','p_border','p_pages'].forEach(id => $(id).addEventListener(id==='p_pages' ? 'input' : 'change', showPreview));
+function printOpts() {
+  return {size:$('p_size').value, media:$('p_media').value, quality:$('p_quality').value, color:$('p_color').value,
+          copies:$('p_copies').value, pages:$('p_pages').value, nup:$('p_nup').value, orientation:$('p_orient').value,
+          fit:$('p_fit').checked, reverse:$('p_rev').checked, borderless:$('p_border').checked};
+}
+async function sendJob(g, o) {
+  const j = await post('/api/print', {tokens:g.items.map(x=>x.token), opts:o});
+  return j.ok ? j.job : null;
+}
+async function sheetCount(g, o) {
+  if (g.kind === 'txt') return g.items[0].pages || 1;
+  const j = await (await fetch('/api/preview', {method:'POST', headers:{'X-Hub':'1'}, body:JSON.stringify({tokens:g.items.map(x=>x.token), opts:o, sheet:0})})).json();
+  return j.sheets || 1;
+}
+async function waitJob(job) {
+  for (;;) {
+    await new Promise(r => setTimeout(r, 2500));
+    const j = await (await fetch('/api/job', {method:'POST', headers:{'X-Hub':'1'}, body:JSON.stringify({job})})).json();
+    if (j.state !== 'active') return j.state;
+  }
+}
+async function doPrint() {
+  if (!files.length) { toast('Add a file to print first', true); drop.focus(); return; }
+  if (files.some(f => !f.token)) return toast('Still reading the files, try again in a second', true);
+  const o = printOpts();
+  if (o.quality === 'photo' && o.media === 'plain') return toast('Photo quality is for photo paper. Choose High for plain paper.', true);
+  const btn = $('printBtn'); btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    for (const g of groups()) {
+      if ($('p_sides').value === 'guided') { const n = await sheetCount(g, o); if (n >= 2) { await duplex(g, o, n); continue; } }
+      if (await sendJob(g, o)) toast(`Sent: ${g.label}`);
+    }
+    files.forEach(f => URL.revokeObjectURL(f.url)); files = []; cur = -1; sheet = 0; refresh();
+  } finally { btn.disabled = false; showFiles(); showPreview(); }
+}
+
+// ---------- guided two-sided printing
+const FLIP_SVG = [
+ `<svg viewBox="0 0 160 120"><rect x="30" y="70" width="100" height="14" rx="2" fill="var(--line-2)"/><rect x="45" y="22" width="70" height="52" rx="2" fill="#fff" stroke="var(--ink-2)"/><path d="M55 34h50M55 44h50M55 54h36" stroke="var(--ink-2)" stroke-width="2"/><path d="M80 18V4M73 11l7-7 7 7" stroke="var(--accent)" stroke-width="3" fill="none"/></svg>`,
+ `<svg viewBox="0 0 160 120"><rect x="22" y="40" width="52" height="66" rx="2" fill="#fff" stroke="var(--ink-2)"/><path d="M30 52h36M30 62h36M30 72h26" stroke="var(--ink-2)" stroke-width="2"/><rect x="88" y="40" width="52" height="66" rx="2" fill="#fff" stroke="var(--ink-2)"/><path d="M48 30 C 70 6, 92 6, 112 30" stroke="var(--accent)" stroke-width="3" fill="none"/><path d="M104 28l8 3 1-9" stroke="var(--accent)" stroke-width="3" fill="none"/><text x="114" y="78" text-anchor="middle" font-size="11" fill="var(--mute)">blank</text></svg>`,
+ `<svg viewBox="0 0 160 120"><path d="M40 100h80l10-50H50z" fill="var(--line-2)"/><rect x="58" y="12" width="46" height="62" rx="2" fill="#fff" stroke="var(--ink-2)"/><text x="81" y="47" text-anchor="middle" font-size="11" fill="var(--mute)">blank</text><path d="M81 82v14M74 89l7 7 7-7" stroke="var(--accent)" stroke-width="3" fill="none"/><text x="81" y="24" text-anchor="middle" font-size="9" fill="var(--mute)">bottom edge</text></svg>`];
+function dx(title, body, foot, spin) {
+  $('dxTitle').textContent = title; $('dxBody').innerHTML = body; $('dxFoot').innerHTML = foot; $('dxSpin').hidden = !spin;
+  if (!$('dlgDuplex').open) $('dlgDuplex').showModal();
+}
+function duplex(g, o, pages) {
+  return new Promise(async done => {
+    const sheets = Math.ceil(pages / 2);
+    dx('Printing side 1…', `<p>Printing the odd pages (1, 3, 5…) of <b>${esc(g.label)}</b> on ${sheets} sheet${sheets>1?'s':''}. Leave the paper in the output tray until this finishes.</p>`,
+       `<button class="btn" id="dxCancel">Stop</button>`, true);
+    let stop = false; $('dxCancel').onclick = () => { stop = true; post('/api/cancel',{}); $('dlgDuplex').close(); done(); };
+    const job = await sendJob(g, {...o, copies:1, sides:'odd', reverse:false});
+    if (!job) { $('dlgDuplex').close(); return done(); }
+    const st = await waitJob(job); if (stop) return;
+    if (st === 'error') { $('dlgDuplex').close(); refresh(); return done(); }
+    dx('Side 1 done. Now put the stack back.', `
+      <p style="margin-top:0">Wait until the last page has fully come out, then:</p>
+      <div class="steps3">
+        <figure>${FLIP_SVG[0]}<b>1. Take out the stack</b>Keep the pages in the same order.</figure>
+        <figure>${FLIP_SVG[1]}<b>2. Turn it over</b>Flip it like a book page, left to right. Blank side now faces you.</figure>
+        <figure>${FLIP_SVG[2]}<b>3. Load the rear tray</b>Blank side facing you, the top of the pages going in first.</figure>
+      </div>
+      ${pages % 2 ? '<p class="hint" style="margin-top:12px">Odd number of pages: the last sheet stays one-sided. Take it out of the tray when side 2 is done.</p>' : ''}
+      <p class="hint" style="margin-top:8px">First time? Try a 4-page test on scrap paper to check the direction.</p>`,
+      `<button class="btn" id="dxStop">Stop here</button><button class="btn primary" id="dxGo">Print side 2</button>`, false);
+    $('dxStop').onclick = () => { $('dlgDuplex').close(); done(); };
+    $('dxGo').onclick = async () => {
+      dx('Printing side 2…', '<p>Printing the even pages (2, 4, 6…) on the back.</p>', '', true);
+      const job2 = await sendJob(g, {...o, copies:1, sides:'even', reverse:false});
+      if (job2) await waitJob(job2);
+      dx('Two-sided printing finished', '<p>All pages are printed.</p>', `<button class="btn primary" id="dxOk">Done</button>`, false);
+      $('dxOk').onclick = () => { $('dlgDuplex').close(); done(); };
+    };
+  });
+}
+
+// ---------- maintenance
+async function maint(name, ask) {
+  if (ask && !confirm(ask)) return;
+  if (busy) return toast('Please wait, the last command is still being sent', true);
+  busy = true;
+  try { const j = await post('/api/maint', {name}); if (j.ok) toast('Sent to printer. It may take a few minutes to finish.'); refresh(); }
+  finally { busy = false; }
+}
+
+// ---------- scan
+async function doScan() {
+  $('scanBtn').disabled = true; $('scanBtn').textContent = 'Scanning… keep the lid closed';
+  try {
+    const j = await post('/api/scan', {mode:$('s_mode').value, res:$('s_res').value, area:$('s_area').value, autocrop:$('s_crop').checked});
+    if (j.ok) { selected.add(j.id); toast('Scan done'); await loadScans(); }
+  } finally { $('scanBtn').disabled = false; $('scanBtn').textContent = 'Scan'; }
+}
+const SVG = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const TOOLS = [
+  ['left','Rotate left', SVG('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>')],
+  ['right','Rotate right', SVG('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>')],
+  ['autocrop','Crop', SVG('<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>')],
+  ['straighten','Straighten', SVG('<path d="M3 20h18"/><path d="M6 16 18 4"/><path d="M14 4h4v4"/>')],
+  ['enhance','Enhance', SVG('<path d="m12 3 1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/><path d="M19 17v4M17 19h4"/>')],
+  ['document','Document', SVG('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>')],
+  ['reset','Undo all', SVG('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>')],
+  ['delete','Delete', SVG('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>')],
+];
+const TIPS = {left:'Turn the page left', right:'Turn the page right', autocrop:'Cut away the empty glass around the page', straighten:'Turn the page upright automatically (reads the text)',
+  enhance:'Brighter, sharper colors for photos', document:'Whiter paper and darker text for documents', reset:'Go back to the original scan', delete:'Remove the page'};
+const toolBtns = (fn, dis) => TOOLS.map(([a,l,i]) => `<button class="tool${a==='delete'?' del':''}" title="${TIPS[a]}" ${dis?'disabled':''} onclick="${fn}('${a}')">${i}${l}</button>`).join('');
+let scanIds = [], viewIdx = -1, editing = false;
+function updateCounts() {
+  const n = scanIds.length;
+  $('scanCount').textContent = n ? `${n} page${n>1?'s':''}` : '';
+  $('selCount').textContent = selected.size ? `${selected.size} selected` : 'nothing selected';
+  $('tbarSel').textContent = selected.size ? `Edit ${selected.size} selected page${selected.size>1?'s':''}:` : 'Select pages to edit them';
+  $('toolbar').innerHTML = toolBtns('editSelected', !selected.size || editing);
+}
+async function loadScans() {
+  scanIds = await (await fetch('/api/scans')).json();       // oldest first = page order
+  [...selected].forEach(s => { if (!scanIds.includes(s)) selected.delete(s); });
+  const t = Date.now();
+  $('scanList').innerHTML = scanIds.map((id,i) => `
+    <div class="scan ${selected.has(id)?'sel':''}" id="c_${id}">
+      <button class="thumb" onclick="toggle('${id}')" ondblclick="openView(${i})" aria-pressed="${selected.has(id)}" aria-label="Select page ${i+1}"><img src="/scan/${id}.thumb.jpg?${t}" alt="Page ${i+1}"></button>
+      <span class="tick" aria-hidden="true">✓</span><span class="pno">${i+1}</span>
+      <button class="zoom" onclick="openView(${i})" title="View large" aria-label="View page ${i+1} large">${SVG('<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>').replace('<svg','<svg width="16" height="16"')}</button>
+    </div>`).join('') || '<div class="empty" style="grid-column:1/-1"><strong>No scans yet</strong>Put a page on the glass and press Scan.</div>';
+  updateCounts();
+  if ($('dlgView').open) showView();
+}
+function toggle(id) {
+  selected.has(id) ? selected.delete(id) : selected.add(id);
+  const el = $('c_'+id); el.classList.toggle('sel'); el.querySelector('.thumb').setAttribute('aria-pressed', selected.has(id));
+  updateCounts();
+}
+function selAll(on) { scanIds.forEach(id => on ? selected.add(id) : selected.delete(id)); document.querySelectorAll('.scan').forEach(el => el.classList.toggle('sel', on)); updateCounts(); }
+async function runEdits(ids, action) {
+  if (action === 'delete' && !confirm(`Delete ${ids.length > 1 ? ids.length + ' pages' : 'this page'}?`)) return;
+  editing = true; updateCounts();
+  if (action === 'straighten') toast('Straightening… a few seconds per page');
+  try {
+    for (const id of ids) {
+      const r = await fetch('/api/edit', {method:'POST', headers:{'X-Hub':'1'}, body:JSON.stringify({id, action})});
+      if (!r.ok) toast('Could not edit page ' + (scanIds.indexOf(id)+1), true);
+      if (action === 'delete') selected.delete(id);
+    }
+  } finally { editing = false; await loadScans(); }
+}
+const editSelected = a => runEdits(order(), a);
+const editViewed = a => runEdits([scanIds[viewIdx]], a);
+function openView(i) { viewIdx = i; showView(); if (!$('dlgView').open) $('dlgView').showModal(); }
+function showView() {
+  if (!scanIds.length) return $('dlgView').close();
+  viewIdx = Math.min(viewIdx, scanIds.length - 1);
+  $('vTitle').textContent = `Page ${viewIdx+1} of ${scanIds.length}`;
+  $('vImg').src = `/scan/${scanIds[viewIdx]}.png?${Date.now()}`;
+  $('vPrev').disabled = viewIdx === 0; $('vNext').disabled = viewIdx === scanIds.length - 1;
+  $('vTools').innerHTML = toolBtns('editViewed', editing);
+}
+function viewStep(d) { viewIdx = Math.max(0, Math.min(scanIds.length-1, viewIdx + d)); showView(); }
+document.addEventListener('keydown', e => { if ($('dlgView').open && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) viewStep(e.key === 'ArrowLeft' ? -1 : 1); });
+function order() { // keep oldest-first order for multi-page files
+  return scanIds.filter(id => selected.has(id));
+}
+async function saveScans() {
+  const ids = order(); if (!ids.length) return toast('Select pages first (click on them)', true);
+  if ($('sv_fmt').value === 'searchable') toast('Reading the text… this can take a minute per page');
+  await post('/api/save', {ids, name:$('sv_name').value, format:$('sv_fmt').value, password:$('sv_pw').value});
+}
+async function printScans() {
+  const ids = order(); if (!ids.length) return toast('Select pages first (click on them)', true);
+  await post('/api/printscans', {ids, opts:printOpts()}); refresh();
+}
+function delSelected() { const ids = order(); if (!ids.length) return toast('Select pages first (click on them)', true); runEdits(ids, 'delete'); }
+renderHelp();
+</script>
+</body>
+</html>

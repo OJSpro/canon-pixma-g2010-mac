@@ -1,0 +1,6 @@
+work/
+backup/
+.gstack/
+__pycache__/
+hub.log
+.DS_Store
