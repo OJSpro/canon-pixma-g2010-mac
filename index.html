@@ -154,6 +154,10 @@
   .viewer .nav { width:40px; height:40px; border-radius:50%; border:1px solid var(--line-2); background:var(--surface); font-size:20px; cursor:pointer; color:var(--ink); flex:none; }
   .viewer .nav:disabled { opacity:.3; cursor:default; }
   #dlgView .dlg-f { justify-content:center; }
+  .viewer { position:relative; overflow:hidden; user-select:none; -webkit-user-select:none; }
+  .cropbox { position:absolute; border:2px solid var(--accent); box-shadow:0 0 0 9999px rgba(10,10,12,.5); pointer-events:none; z-index:2; }
+  .croptools { display:flex; align-items:center; gap:var(--s2); flex-wrap:wrap; justify-content:center; }
+  .croptools .hint { margin-right:var(--s2); }
   #dlgView .toolbar { width:100%; max-width:760px; }
   /* ---------- action rows (maintenance) ---------- */
   #maint { grid-template-columns:1fr 1fr; grid-template-rows:auto 1fr; gap:var(--gap); align-items:start; }
@@ -408,7 +412,7 @@
 <!-- full-size scan viewer -->
 <dialog id="dlgView">
   <div class="dlg-h"><h2 id="vTitle">Page</h2><span style="flex:1"></span><button class="btn sm" onclick="dlgView.close()">Close</button></div>
-  <div class="viewer"><button class="nav" id="vPrev" onclick="viewStep(-1)" aria-label="Previous page">‹</button><img id="vImg" alt="Scanned page, full size"><button class="nav" id="vNext" onclick="viewStep(1)" aria-label="Next page">›</button></div>
+  <div class="viewer" id="viewer"><div class="cropbox" id="cropBox" hidden></div><button class="nav" id="vPrev" onclick="viewStep(-1)" aria-label="Previous page">‹</button><img id="vImg" alt="Scanned page, full size" draggable="false" onload="drawCrop()"><button class="nav" id="vNext" onclick="viewStep(1)" aria-label="Next page">›</button></div>
   <div class="dlg-f"><div class="toolbar" id="vTools"></div></div>
 </dialog>
 
@@ -791,7 +795,7 @@ const TOOLS = [
   ['reset','Undo all', SVG('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>')],
   ['delete','Delete', SVG('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>')],
 ];
-const TIPS = {left:'Turn the page left', right:'Turn the page right', autocrop:'Cut away the empty glass around the page', straighten:'Turn the page upright automatically (reads the text)',
+const TIPS = {left:'Turn the page left', right:'Turn the page right', autocrop:'Cut away the empty glass around the page (in the large view you can also draw the area yourself)', straighten:'Turn the page upright automatically (reads the text)',
   enhance:'Brighter, sharper colors for photos', document:'Whiter paper and darker text for documents', reset:'Go back to the original scan', delete:'Remove the page'};
 const toolBtns = (fn, dis) => TOOLS.map(([a,l,i]) => `<button class="tool${a==='delete'?' del':''}" title="${TIPS[a]}" ${dis?'disabled':''} onclick="${fn}('${a}')">${i}${l}</button>`).join('');
 let scanIds = [], viewIdx = -1, editing = false;
@@ -834,17 +838,57 @@ async function runEdits(ids, action) {
   } finally { editing = false; await loadScans(); }
 }
 const editSelected = a => runEdits(order(), a);
-const editViewed = a => runEdits([scanIds[viewIdx]], a);
-function openView(i) { viewIdx = i; showView(); if (!$('dlgView').open) $('dlgView').showModal(); }
+const editViewed = a => a === 'autocrop' ? cropMode(true) : runEdits([scanIds[viewIdx]], a);
+// ---- manual crop in the large view: drag a box over the page, then Apply
+let cropOn = false, crop = null, drag = null;
+const clamp = v => Math.max(0, Math.min(1, v));
+function cropMode(on) {
+  cropOn = on; crop = null; $('cropBox').hidden = true; $('vImg').style.cursor = on ? 'crosshair' : '';
+  $('vTools').className = on ? '' : 'toolbar';
+  $('vTools').innerHTML = on ? `<div class="croptools"><span class="hint">Drag over the page to mark the part to keep.</span>
+      <button class="btn" onclick="autoBox()">Detect page</button><button class="btn" onclick="cropMode(false)">Cancel</button>
+      <button class="btn primary" onclick="applyCrop()">Apply crop</button></div>` : toolBtns('editViewed', editing);
+  if (on) autoBox();
+}
+async function autoBox() {
+  const j = await (await fetch('/api/edit', {method:'POST', headers:{'X-Hub':'1'}, body:JSON.stringify({id:scanIds[viewIdx], action:'detect'})})).json();
+  if (j.box) { crop = {x0:j.box[0], y0:j.box[1], x1:j.box[2], y1:j.box[3]}; drawCrop(); }
+  else toast('Could not find the page edges. Drag over the page instead.');
+}
+function drawCrop() {
+  const b = $('cropBox'); if (!cropOn || !crop) { b.hidden = true; return; }
+  const r = $('vImg').getBoundingClientRect(), v = $('viewer').getBoundingClientRect();
+  const x0 = Math.min(crop.x0, crop.x1), x1 = Math.max(crop.x0, crop.x1), y0 = Math.min(crop.y0, crop.y1), y1 = Math.max(crop.y0, crop.y1);
+  Object.assign(b.style, {left: r.left - v.left + x0 * r.width + 'px', top: r.top - v.top + y0 * r.height + 'px', width: (x1 - x0) * r.width + 'px', height: (y1 - y0) * r.height + 'px'});
+  b.hidden = false;
+}
+$('vImg').addEventListener('pointerdown', e => {
+  if (!cropOn) return; e.preventDefault();
+  const r = $('vImg').getBoundingClientRect(), fx = clamp((e.clientX - r.left) / r.width), fy = clamp((e.clientY - r.top) / r.height);
+  drag = true; crop = {x0:fx, y0:fy, x1:fx, y1:fy}; drawCrop();
+});
+window.addEventListener('pointermove', e => {
+  if (!drag) return; const r = $('vImg').getBoundingClientRect();
+  crop.x1 = clamp((e.clientX - r.left) / r.width); crop.y1 = clamp((e.clientY - r.top) / r.height); drawCrop();
+});
+window.addEventListener('pointerup', () => drag = null);
+window.addEventListener('resize', drawCrop);
+async function applyCrop() {
+  if (!crop || Math.abs(crop.x1 - crop.x0) < .02 || Math.abs(crop.y1 - crop.y0) < .02) return toast('Drag over the page to mark the part to keep', true);
+  const box = [Math.min(crop.x0, crop.x1), Math.min(crop.y0, crop.y1), Math.max(crop.x0, crop.x1), Math.max(crop.y0, crop.y1)];
+  await fetch('/api/edit', {method:'POST', headers:{'X-Hub':'1'}, body:JSON.stringify({id:scanIds[viewIdx], action:'cropbox', box})});
+  cropMode(false); await loadScans(); toast('Cropped. Undo all brings back the full scan.');
+}
+function openView(i) { viewIdx = i; cropMode(false); showView(); if (!$('dlgView').open) $('dlgView').showModal(); }
 function showView() {
   if (!scanIds.length) return $('dlgView').close();
   viewIdx = Math.min(viewIdx, scanIds.length - 1);
   $('vTitle').textContent = `Page ${viewIdx+1} of ${scanIds.length}`;
   $('vImg').src = `/scan/${scanIds[viewIdx]}.png?${Date.now()}`;
   $('vPrev').disabled = viewIdx === 0; $('vNext').disabled = viewIdx === scanIds.length - 1;
-  $('vTools').innerHTML = toolBtns('editViewed', editing);
+  if (!cropOn) $('vTools').innerHTML = toolBtns('editViewed', editing);
 }
-function viewStep(d) { viewIdx = Math.max(0, Math.min(scanIds.length-1, viewIdx + d)); showView(); }
+function viewStep(d) { if (cropOn) return; viewIdx = Math.max(0, Math.min(scanIds.length-1, viewIdx + d)); showView(); }
 document.addEventListener('keydown', e => { if ($('dlgView').open && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) viewStep(e.key === 'ArrowLeft' ? -1 : 1); });
 function order() { // keep oldest-first order for multi-page files
   return scanIds.filter(id => selected.has(id));

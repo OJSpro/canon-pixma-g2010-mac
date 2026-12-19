@@ -20,7 +20,7 @@ Canon does not ship a full macOS driver for the PIXMA G2010 (G2000 series) ink-t
 - Color, grayscale or black & white, 75 to 600 dpi, A4, Letter, whole glass or 4×6 photo
 - Scan many pages, then **save as one PDF, a searchable PDF (OCR), JPEG or PNG**
 - **Password-protected PDF**
-- Page tools: rotate, auto-crop, straighten (auto-detects text direction), photo enhance, document clean-up (whiter paper, darker text), undo
+- Page tools: rotate, auto-crop or draw your own crop box, straighten (auto-detects text direction), photo enhance, document clean-up (whiter paper, darker text), undo
 - Full-size page viewer
 
 ### Maintenance (the Windows-only Canon utility functions, now on Mac)

@@ -4,7 +4,7 @@
 Runs a small web server on 127.0.0.1:8765 (this Mac only) and serves one page.
 No AI, no internet. Uses: CUPS (lp/lpstat), SANE (scanimage), tesseract, qpdf, Pillow.
 """
-import base64, hashlib, io, json, math, os, re, subprocess, sys, time, uuid, urllib.parse, shutil
+import base64, hashlib, io, json, math, os, re, statistics, subprocess, sys, time, uuid, urllib.parse, shutil
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -309,7 +309,28 @@ def scan(o):
     return 0, sid
 
 
-def edit_scan(sid, action):
+def find_item(im):
+    """Box of the item on the glass, found against the lid colour (the lid shows on most
+    of the scan's border). Specks and the scanner's shaded edge are ignored. None if unsure."""
+    k = 8
+    g = im.convert("L").resize((max(1, im.width // k), max(1, im.height // k)), Image.BOX).filter(ImageFilter.GaussianBlur(1.5))
+    w, h = g.size
+    e = max(2, min(w, h) // 60)
+    g = g.crop((e, e, w - e, h - e))
+    w, h = g.size
+    px = g.load()
+    ring = [px[x, y] for x in range(w) for y in (0, 1, h - 2, h - 1)] + [px[x, y] for y in range(h) for x in (0, 1, w - 2, w - 1)]
+    bg = statistics.median(ring)
+    thr = max(8, 4 * statistics.median(abs(v - bg) for v in ring))
+    mask = g.point(lambda v: 255 if abs(v - bg) > thr else 0).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
+    box = mask.getbbox()
+    if not box or (box[2] - box[0]) * (box[3] - box[1]) < 0.02 * w * h:
+        return None
+    return (max(0, (box[0] + e - 2) * k), max(0, (box[1] + e - 2) * k),
+            min(im.width, (box[2] + e + 2) * k), min(im.height, (box[3] + e + 2) * k))
+
+
+def edit_scan(sid, action, box=None):
     p = SCANS / f"{sid}.png"
     if action == "reset":
         shutil.copy(SCANS / f"{sid}.orig.png", p)
@@ -321,15 +342,13 @@ def edit_scan(sid, action):
     elif action == "right":
         im = im.rotate(-90, expand=True)
     elif action == "autocrop":
-        g = im.convert("L")
-        bg = Image.new("L", g.size, 255)
-        diff = ImageChops.difference(g, bg).point(lambda v: 255 if v > 40 else 0)
-        box = diff.getbbox()
+        box = find_item(im)
         if box:
-            pad = 10
-            box = (max(0, box[0] - pad), max(0, box[1] - pad),
-                   min(im.width, box[2] + pad), min(im.height, box[3] + pad))
             im = im.crop(box)
+    elif action == "cropbox":            # box = [left, top, right, bottom] as fractions of the page
+        x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in box)
+        if x1 - x0 > 0.02 and y1 - y0 > 0.02:
+            im = im.crop((round(x0 * im.width), round(y0 * im.height), round(x1 * im.width), round(y1 * im.height)))
     elif action == "enhance":
         base = im.convert("RGB") if im.mode not in ("L", "1") else im.convert("L")
         im = ImageOps.autocontrast(base, cutoff=1).filter(ImageFilter.UnsharpMask(2, 80, 3))
@@ -497,8 +516,12 @@ class H(BaseHTTPRequestHandler):
                 if body.get("action") == "delete":
                     for p in SCANS.glob(f"{sid}.*"):
                         p.unlink()
+                elif body.get("action") == "detect":
+                    im = Image.open(SCANS / f"{sid}.png")
+                    b = find_item(im)
+                    return self._send(200, {"ok": True, "box": [b[0] / im.width, b[1] / im.height, b[2] / im.width, b[3] / im.height] if b else None})
                 else:
-                    edit_scan(sid, body.get("action"))
+                    edit_scan(sid, body.get("action"), body.get("box"))
                 return self._send(200, {"ok": True})
             if u.path == "/api/save":
                 code, out = save_scans(body)
