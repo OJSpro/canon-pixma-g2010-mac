@@ -50,6 +50,13 @@
   .dot.idle { background:var(--ok); } .dot.printing { background:var(--busy); } .dot.paused, .dot.stalled { background:var(--bad); }
   .pill.paused, .pill.stalled { background:var(--accent-soft); border-color:transparent; color:var(--bad); }
   .dot.offline { background:var(--mute); }
+  .qpill { position:relative; overflow:hidden; max-width:480px; padding-bottom:7px; }
+  .qtext { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .qtext b { font-weight:650; }
+  .qbar { position:absolute; left:0; right:0; bottom:0; height:3px; background:var(--line); }
+  .qbar span { display:block; height:100%; width:0; background:var(--busy); transition:width .6s ease; }
+  .qbar.indet span { width:30% !important; animation:qslide 1.4s ease-in-out infinite; }
+  @keyframes qslide { from { transform:translateX(-100%); } to { transform:translateX(340%); } }
   .pill.offline { color:var(--mute); }
 
   /* ---------- red alert bar ---------- */
@@ -248,6 +255,7 @@
       <button role="tab" aria-selected="false" data-t="help">Help</button>
     </nav>
     <div class="status" aria-live="polite">
+      <span class="pill qpill" id="qpill" hidden><span class="qtext" id="qtext"></span><span class="qbar"><span id="qfill"></span></span></span>
       <span class="pill" id="pill"><span class="dot" id="dot"></span><span id="stext">Checking printer…</span></span>
       <button class="btn sm primary" id="resumeBtn" hidden onclick="post('/api/resume',{}).then(refresh)">Resume printer</button>
       <button class="btn sm" id="cancelBtn" hidden onclick="if(confirm('Cancel every waiting print job?')) post('/api/cancel',{}).then(refresh)">Cancel jobs</button>
@@ -611,8 +619,9 @@ async function refresh() {
     $('dot').className = 'dot ' + s.state;
     $('pill').className = 'pill ' + s.state;
     printerState = s.state;
-    const label = {idle:'Ready', printing:'Printing', paused:'Stopped', stalled:'Stuck', offline:'Printer off or unplugged'}[s.state] || s.state;
-    $('stext').textContent = label + (s.jobs.length ? ` · ${s.jobs.length} waiting` : '');
+    $('stext').textContent = s.state === 'offline' ? 'Printer Not Connected'
+      : 'Printer Connected' + ({paused:' · Stopped', stalled:' · Stuck'}[s.state] || '');
+    showQueue(s);
     $('pill').title = s.detail || '';
     const off = s.state === 'offline';
     const bad = s.state === 'paused' || s.state === 'stalled' || (off && s.jobs.length > 0);
@@ -624,7 +633,26 @@ async function refresh() {
     $('alert').hidden = !bad;
   } catch (e) { $('stext').textContent = 'Hub not running'; $('dot').className = 'dot'; }
 }
-setInterval(refresh, 4000); refresh();
+function showQueue(s) {
+  const q = $('qpill'), jobs = s.jobs || [];
+  q.hidden = !jobs.length;
+  if (!jobs.length) return;
+  const cur = jobs.find(j => j.rank === 'active') || jobs[0], waiting = jobs.length - 1, p = s.progress || {};
+  const name = cur.title.replace(/^Maintenance /, '').replace(/^\d+-/, '');
+  let what;
+  if (s.state === 'printing' && cur.rank === 'active') {
+    const page = p.page ? `page ${p.page}${cur.pages ? ' of ' + cur.pages : ''}` : '';
+    what = `Printing <b>${esc(name)}</b>${page ? ' · ' + page : ''}${p.pct != null ? ' · ' + p.pct + '%' : ''}`;
+  } else what = `Waiting: <b>${esc(name)}</b>`;
+  $('qtext').innerHTML = what + (waiting ? ` · +${waiting} waiting` : '');
+  const printing = s.state === 'printing';
+  q.querySelector('.qbar').classList.toggle('indet', printing && p.pct == null);
+  $('qfill').style.width = printing && p.pct != null ? p.pct + '%' : '0';
+  q.title = jobs.map((j, i) => `${i + 1}. ${j.title}${j.rank === 'active' ? ' (printing)' : ''}`).join('\n');
+}
+let pollTimer;
+async function poll() { await refresh(); clearTimeout(pollTimer); pollTimer = setTimeout(poll, $('qpill').hidden ? 4000 : 1500); }
+poll();
 
 // ---------- print: files + preview
 const drop = $('drop');

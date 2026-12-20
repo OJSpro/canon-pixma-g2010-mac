@@ -238,6 +238,7 @@ def job_state(job):
 
 
 _progress = {"msg": None, "since": time.time()}
+JOB_PAGES = {}   # job id -> number of sheets, for jobs sent from the hub
 STALL_SECONDS = 150
 
 
@@ -268,12 +269,20 @@ def status():
         _progress.update(msg=None, since=time.time())
     if not connected():
         state = "offline"
+    # lpq gives each job's name and its place in line ("active" = printing now)
+    _, q = run(["/usr/bin/lpq", "-P", PRINTER])
     job_list = []
-    for line in jobs.splitlines():
-        parts = line.split()
-        if parts:
-            job_list.append({"id": parts[0], "when": " ".join(parts[3:])})
-    return {"state": state, "detail": detail, "jobs": job_list}
+    for line in q.splitlines():
+        m = re.match(r"^(\w+)\s+\S+\s+(\d+)\s+(.*?)\s+\d+ bytes\s*$", line)
+        if m:
+            jid = f"{PRINTER}-{m.group(2)}"
+            job_list.append({"id": jid, "rank": m.group(1), "title": m.group(3).strip(),
+                             "pages": JOB_PAGES.get(jid)})
+    # The driver reports progress as e.g. "Printing page 2, 45% complete."
+    pct = re.search(r"(\d+)%", detail)
+    page = re.search(r"page (\d+)", detail, re.I)
+    progress = {"pct": int(pct.group(1)) if pct else None, "page": int(page.group(1)) if page else None}
+    return {"state": state, "connected": state != "offline", "detail": detail, "jobs": job_list, "progress": progress}
 
 
 # ---------------------------------------------------------------- scanning
@@ -497,6 +506,13 @@ class H(BaseHTTPRequestHandler):
                 f, opts = printable(files, opts)
                 code, out = print_file(f, opts)
                 m = re.search(r"request id is (\S+)", out)
+                if m and f.suffix.lower() == ".pdf":
+                    n = len(page_list(opts.get("pages"), pdf_pages(f)))
+                    nup = int(opts.get("nup") or 1)
+                    n = math.ceil(n / (nup if nup in GRID else 1))
+                    if opts.get("sides") in ("odd", "even"):
+                        n = (n + (opts["sides"] == "odd")) // 2
+                    JOB_PAGES[m.group(1)] = n
                 return self._send(200, {"ok": code == 0, "job": m.group(1) if m else None,
                                         "msg": None if code == 0 else out})
             if u.path == "/api/job":
