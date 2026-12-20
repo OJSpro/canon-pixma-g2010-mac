@@ -49,6 +49,8 @@
   .dot { width:9px; height:9px; border-radius:50%; background:var(--mute); flex:none; }
   .dot.idle { background:var(--ok); } .dot.printing { background:var(--busy); } .dot.paused, .dot.stalled { background:var(--bad); }
   .pill.paused, .pill.stalled { background:var(--accent-soft); border-color:transparent; color:var(--bad); }
+  .dot.offline { background:var(--mute); }
+  .pill.offline { color:var(--mute); }
 
   /* ---------- red alert bar ---------- */
   .alert { flex:none; background:var(--bad); color:#fff; padding:10px var(--s5); display:flex; align-items:center; gap:var(--s3); flex-wrap:wrap; font-size:14px; }
@@ -256,8 +258,8 @@
 <div class="alert" id="alert" role="alert" hidden>
   <strong id="alertTitle">The printer has stopped.</strong>
   <span id="alertText">Look at the small display on the printer and type the code you see:</span>
-  <input id="alertCode" placeholder="e.g. P08" maxlength="5" onkeydown="if(event.key==='Enter')lookup()">
-  <button class="btn sm" onclick="lookup()">Show the fix</button>
+  <span id="alertLookup"><input id="alertCode" placeholder="e.g. P08" maxlength="5" onkeydown="if(event.key==='Enter')lookup()">
+  <button class="btn sm" onclick="lookup()">Show the fix</button></span>
   <span class="sp"></span>
   <button class="btn sm ghost" onclick="post('/api/resume',{}).then(refresh)">Resume printer</button>
   <button class="btn sm ghost" onclick="if(confirm('Cancel every waiting print job?')) post('/api/cancel',{}).then(refresh)">Cancel jobs</button>
@@ -602,20 +604,23 @@ async function post(url, body) {
 }
 
 // ---------- status + red alert
+let printerState = 'idle';
 async function refresh() {
   try {
     const s = await (await fetch('/api/status')).json();
     $('dot').className = 'dot ' + s.state;
     $('pill').className = 'pill ' + s.state;
-    const label = {idle:'Ready', printing:'Printing', paused:'Stopped', stalled:'Stuck'}[s.state] || s.state;
+    printerState = s.state;
+    const label = {idle:'Ready', printing:'Printing', paused:'Stopped', stalled:'Stuck', offline:'Printer off or unplugged'}[s.state] || s.state;
     $('stext').textContent = label + (s.jobs.length ? ` · ${s.jobs.length} waiting` : '');
     $('pill').title = s.detail || '';
-    const bad = s.state === 'paused' || s.state === 'stalled';
+    const off = s.state === 'offline';
+    const bad = s.state === 'paused' || s.state === 'stalled' || (off && s.jobs.length > 0);
     $('resumeBtn').hidden = s.state !== 'paused' || bad;
     $('cancelBtn').hidden = !s.jobs.length || bad;
-    if (bad && $('alert').hidden) {
-      $('alertTitle').textContent = s.state === 'paused' ? 'The printer has stopped.' : 'Printing is not moving.';
-    }
+    $('alertTitle').textContent = off ? 'The printer is off or the USB cable is unplugged.' : s.state === 'paused' ? 'The printer has stopped.' : 'Printing is not moving.';
+    $('alertText').textContent = off ? `${s.jobs.length} job${s.jobs.length>1?'s':''} will print as soon as it is switched on and connected.` : 'Look at the small display on the printer and type the code you see:';
+    $('alertLookup').hidden = off;
     $('alert').hidden = !bad;
   } catch (e) { $('stext').textContent = 'Hub not running'; $('dot').className = 'dot'; }
 }
@@ -717,6 +722,7 @@ async function doPrint() {
   if (files.some(f => !f.token)) return toast('Still reading the files, try again in a second', true);
   const o = printOpts();
   if (o.quality === 'photo' && o.media === 'plain') return toast('Photo quality is for photo paper. Choose High for plain paper.', true);
+  if (printerState === 'offline' && !confirm('The printer is off or not connected.\n\nSend the print anyway? It will wait and print as soon as the printer is switched on.')) return;
   const btn = $('printBtn'); btn.disabled = true; btn.textContent = 'Sending…';
   try {
     for (const g of groups()) {

@@ -241,6 +241,13 @@ _progress = {"msg": None, "since": time.time()}
 STALL_SECONDS = 150
 
 
+def connected():
+    """True when the printer is switched on and plugged in. The print queue cannot tell:
+    it says "idle" even with the cable out, so ask the USB bus directly."""
+    _, out = run(["/usr/sbin/ioreg", "-p", "IOUSB", "-w0"])
+    return bool(re.search(r"canon|\bG20\d\d", out, re.I))
+
+
 def status():
     _, p = run([LPSTAT, "-p", PRINTER])
     _, jobs = run([LPSTAT, "-o", PRINTER])
@@ -259,6 +266,8 @@ def status():
             state = "stalled"
     else:
         _progress.update(msg=None, since=time.time())
+    if not connected():
+        state = "offline"
     job_list = []
     for line in jobs.splitlines():
         parts = line.split()
@@ -495,6 +504,8 @@ class H(BaseHTTPRequestHandler):
                 if not re.fullmatch(r"[\w-]+", job):
                     return self._send(400, {"ok": False})
                 return self._send(200, {"ok": True, "state": job_state(job)})
+            if u.path in ("/api/maint", "/api/scan") and not connected():
+                return self._send(200, {"ok": False, "msg": "The printer is off or not connected. Switch it on, check the USB cable and try again."})
             if u.path == "/api/maint":
                 if body.get("name") not in MAINT and body.get("name") != "testpage":
                     return self._send(400, {"ok": False, "msg": "unknown command"})
